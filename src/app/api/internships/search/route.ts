@@ -69,6 +69,15 @@ async function parseWithGemini(query: string): Promise<InternshipFilters | null>
   }
 }
 
+// "funded", "stipend" and "paid" all mean financially supported — a student
+// who types "funded" should still see a stipend programme like DAAD RISE.
+// Only "unpaid" is treated strictly.
+function fundingMatches(fundingPref: string | undefined, rowFunding: string | null): boolean {
+  if (!fundingPref) return true;
+  if (fundingPref === "unpaid") return rowFunding === "unpaid";
+  return !!rowFunding && rowFunding !== "unpaid";
+}
+
 export async function POST(req: NextRequest) {
   try {
     const { query } = await req.json();
@@ -79,17 +88,31 @@ export async function POST(req: NextRequest) {
 
     // AI parse; on failure fall back to treating the whole query as a keyword.
     const aiFilters = await parseWithGemini(q);
-    const filters: InternshipFilters = aiFilters ?? { q };
-    filters.limit = 50;
+    const f = aiFilters;
 
-    let results = await getPublishedInternships(filters);
+    // Relaxation ladder: most specific first, widening until we find matches.
+    // Funding is applied as a post-filter (synonym-aware), never as a hard
+    // DB filter, so "funded" still surfaces stipend/paid programmes.
+    const ladder: InternshipFilters[] = f
+      ? [
+          { country: f.country, field: f.field, type: f.type },
+          { country: f.country, field: f.field },
+          { country: f.country, type: f.type },
+          { field: f.field, type: f.type },
+          { country: f.country },
+          { field: f.field },
+          { q: f.q || q },
+        ]
+      : [{ q }];
 
-    // If structured filters were too strict and found nothing, retry as a
-    // broad keyword search so the student still sees close matches.
-    let broadened = false;
-    if (results.length === 0 && aiFilters && !aiFilters.q) {
-      broadened = true;
-      results = await getPublishedInternships({ q, limit: 50 });
+    let results: Awaited<ReturnType<typeof getPublishedInternships>> = [];
+    let stepIndex = -1;
+    for (let s = 0; s < ladder.length; s++) {
+      const step = ladder[s];
+      if (!step.q && !step.country && !step.field && !step.type) continue; // skip empty
+      const rows = await getPublishedInternships({ ...step, limit: 60 });
+      const filtered = rows.filter((r) => fundingMatches(f?.funding, r.funding));
+      if (filtered.length) { results = filtered; stepIndex = s; break; }
     }
 
     return NextResponse.json({
@@ -97,7 +120,7 @@ export async function POST(req: NextRequest) {
       count: results.length,
       parsed: aiFilters ?? { q },
       provider: aiFilters ? "gemini" : "keyword",
-      broadened,
+      broadened: stepIndex > 0, // true when we had to relax the exact filters
     });
   } catch (err) {
     console.error("internship search error:", err);
