@@ -6,15 +6,17 @@ import { COUNTRIES } from "@/lib/countries";
 import { UNIVERSITY_DETAILS } from "@/lib/universities-detail";
 import { COURSES } from "@/lib/courses-data";
 import { TESTS } from "@/lib/test-prep-data";
+import { getAllPublishedInternshipSlugs } from "@/lib/internships";
 
 // Use SITE_URL env var if set (e.g. https://edudhruv.vercel.app while DNS propagates),
 // otherwise default to the production domain.
 const BASE = (process.env.SITE_URL || "https://www.edudhruv.com").replace(/\/$/, "");
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [slugs, tags] = await Promise.all([
+  const [slugs, tags, internshipSlugs] = await Promise.all([
     getAllPublishedSlugs(),
     getAllTagsWithCounts(),
+    getAllPublishedInternshipSlugs(),
   ]);
 
   const staticPages: MetadataRoute.Sitemap = [
@@ -35,6 +37,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${BASE}/tools/university-shortlist-quiz`,                                     changeFrequency: "monthly", priority: 0.9 },
     { url: `${BASE}/tools/profile-evaluator`,                                             changeFrequency: "monthly", priority: 0.9 },
     { url: `${BASE}/tools/application-timeline`,                                          changeFrequency: "monthly", priority: 0.9 },
+    { url: `${BASE}/internships`,                                                         changeFrequency: "weekly",  priority: 0.9 },
     { url: `${BASE}/test-prep`,                                                           changeFrequency: "monthly", priority: 0.85 },
     ...TESTS.map(t => ({
       url: `${BASE}/test-prep/${t.slug}`,
@@ -104,8 +107,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.9,
   }));
 
+  // Internship detail pages — curated, high-intent ("research internship Germany")
+  const internshipPages: MetadataRoute.Sitemap = internshipSlugs.map((slug) => ({
+    url: `${BASE}/internships/${slug}`,
+    changeFrequency: "weekly" as const,
+    priority: 0.8,
+  }));
+
   return [
     ...staticPages, ...categoryPages, ...postPages, ...tagPages,
     ...authorPages, ...countryPages, ...universityPages, ...coursePages,
+    ...internshipPages,
   ];
 }

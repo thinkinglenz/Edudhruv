@@ -8,7 +8,8 @@ import SearchTrigger from "@/components/search/SearchTrigger";
 const NAV = [
   { label: "Best Loans",         href: "/best-education-loans" },
   { label: "100% Scholarships",  href: "/scholarships" },
-  { label: "Free Tools",         href: "/tools", badge: "NEW" },
+  { label: "Free Tools",         href: "/tools" },
+  { label: "Internships",        href: "/internships", badge: "NEW" },
   { label: "Universities",       href: "/top-universities" },
   { label: "Students Abroad",    href: "/indian-students-abroad" },
   { label: "Accommodation",      href: "/student-accommodation" },
