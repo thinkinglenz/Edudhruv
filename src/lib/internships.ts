@@ -49,6 +49,24 @@ const COLS =
 
 const isMock = () => !supabase;
 
+// Words too common to narrow a search — dropped so "internship in germany for
+// research" doesn't demand the literal words "in"/"for" appear in a row.
+const STOPWORDS = new Set([
+  "a", "an", "the", "in", "for", "of", "to", "and", "or", "with", "at", "on",
+  "internship", "internships", "intern", "program", "programme", "programs",
+]);
+
+/** Split a free-text keyword into meaningful search tokens (max 6). */
+function tokenize(q: string): string[] {
+  return q
+    .toLowerCase()
+    .replace(/[%,()]/g, " ")          // strip PostgREST-sensitive chars
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 2 && !STOPWORDS.has(w))
+    .slice(0, 6);
+}
+
 /** Published internships matching the filters, newest first. Results come
  *  ONLY from the DB — safe to hand straight to students. */
 export async function getPublishedInternships(
@@ -66,15 +84,23 @@ export async function getPublishedInternships(
   if (f.type) query = query.ilike("type", `%${f.type}%`);
   if (f.funding) query = query.ilike("funding", `%${f.funding}%`);
   if (f.q) {
-    // match the keyword across the fields a student would mean
-    const term = f.q.replace(/[%,]/g, " ").trim();
-    if (term) {
+    // Tokenize so a loose query ("remote open source") matches a row that has
+    // each word SOMEWHERE — not only where the exact phrase appears together.
+    // Each .or() group is one token across every field a student would mean;
+    // chaining them AND-s the tokens, so every word must be present.
+    const tokens = tokenize(f.q);
+    // If tokenizing stripped everything (e.g. all stopwords), fall back to the
+    // raw phrase so the box never silently returns nothing.
+    const groups = tokens.length ? tokens : [f.q.replace(/[%,()]/g, " ").trim()];
+    for (const t of groups) {
+      if (!t) continue;
       query = query.or(
         [
-          `title.ilike.%${term}%`,
-          `organization.ilike.%${term}%`,
-          `description.ilike.%${term}%`,
-          `field.ilike.%${term}%`,
+          `title.ilike.%${t}%`,
+          `organization.ilike.%${t}%`,
+          `description.ilike.%${t}%`,
+          `field.ilike.%${t}%`,
+          `eligibility.ilike.%${t}%`,
         ].join(","),
       );
     }
