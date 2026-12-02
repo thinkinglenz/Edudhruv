@@ -6,17 +6,18 @@ import { COUNTRIES } from "@/lib/countries";
 import { UNIVERSITY_DETAILS } from "@/lib/universities-detail";
 import { COURSES } from "@/lib/courses-data";
 import { TESTS } from "@/lib/test-prep-data";
-import { getAllPublishedInternshipSlugs } from "@/lib/internships";
+import { getAllPublishedInternshipSlugs, getInternshipCountries } from "@/lib/internships";
 
 // Use SITE_URL env var if set (e.g. https://edudhruv.vercel.app while DNS propagates),
 // otherwise default to the production domain.
 const BASE = (process.env.SITE_URL || "https://www.edudhruv.com").replace(/\/$/, "");
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [slugs, tags, internshipSlugs] = await Promise.all([
+  const [slugs, tags, internshipSlugs, internshipCountries] = await Promise.all([
     getAllPublishedSlugs(),
     getAllTagsWithCounts(),
     getAllPublishedInternshipSlugs(),
+    getInternshipCountries(),
   ]);
 
   const staticPages: MetadataRoute.Sitemap = [
@@ -114,9 +115,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
+  // Per-country internship hubs — "internships in germany" long-tail SEO
+  const internshipCountryPages: MetadataRoute.Sitemap = internshipCountries.map((c) => ({
+    url: `${BASE}/internships/in/${c.slug}`,
+    changeFrequency: "weekly" as const,
+    priority: 0.85,
+  }));
+
   return [
     ...staticPages, ...categoryPages, ...postPages, ...tagPages,
     ...authorPages, ...countryPages, ...universityPages, ...coursePages,
-    ...internshipPages,
+    ...internshipPages, ...internshipCountryPages,
   ];
 }

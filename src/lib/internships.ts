@@ -158,3 +158,59 @@ export async function getAllPublishedInternshipSlugs(): Promise<string[]> {
     .eq("status", "published");
   return ((data as { slug: string }[]) || []).map((r) => r.slug);
 }
+
+// ── Per-country landing pages (/internships/in/[country]) ──────────────────
+// "Global" programmes aren't a place — they surface as a worldwide section on
+// every country page rather than owning a page of their own.
+const GLOBAL = "Global";
+
+/** URL-safe slug for a country name: "United States" → "united-states". */
+export function countrySlug(name: string): string {
+  return name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+/** Real countries (not "Global") that have published internships, with counts. */
+export async function getInternshipCountries(): Promise<
+  { name: string; slug: string; count: number }[]
+> {
+  if (isMock()) return [];
+  const { data } = await supabase
+    .from("internships")
+    .select("country")
+    .eq("status", "published");
+  const counts = new Map<string, number>();
+  for (const row of (data as { country: string }[]) || []) {
+    if (!row.country || row.country === GLOBAL) continue;
+    counts.set(row.country, (counts.get(row.country) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([name, count]) => ({ name, slug: countrySlug(name), count }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Resolve a country slug back to its stored display name, or null if unknown. */
+export async function resolveCountrySlug(slug: string): Promise<string | null> {
+  const countries = await getInternshipCountries();
+  return countries.find((c) => c.slug === slug)?.name ?? null;
+}
+
+/** Published internships for one exact country (newest first). */
+export async function getInternshipsForCountry(name: string): Promise<Internship[]> {
+  if (isMock()) return [];
+  const { data, error } = await supabase
+    .from("internships")
+    .select(COLS)
+    .eq("status", "published")
+    .eq("country", name)
+    .order("created_at", { ascending: false });
+  if (error) {
+    console.error("getInternshipsForCountry error:", error.message);
+    return [];
+  }
+  return (data as Internship[]) || [];
+}
+
+/** Worldwide ("Global") programmes shown as a secondary list on country pages. */
+export async function getGlobalInternships(): Promise<Internship[]> {
+  return getInternshipsForCountry(GLOBAL);
+}

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getPublishedInternships, getInternshipFacets } from "@/lib/internships";
+import { getPublishedInternships, getInternshipFacets, getInternshipCountries } from "@/lib/internships";
 import InternshipSearch from "@/components/internships/InternshipSearch";
 import { breadcrumbSchema, collectionPageSchema } from "@/lib/seo-schemas";
 
@@ -9,7 +9,7 @@ export const revalidate = 3600;
 const URL = "https://www.edudhruv.com/internships";
 
 export const metadata: Metadata = {
-  title: "Internships Abroad for Indian Students — Search by Country & Field | EduDhruv",
+  title: "Internships Abroad for Indian Students — Search by Country & Field",
   description:
     "Find curated, funded and paid internships abroad for Indian students — research, summer and co-op programs in Germany, Canada, the USA, Singapore and more. AI-assisted search plus step-by-step guidance on how to apply.",
   alternates: { canonical: URL },
@@ -22,9 +22,10 @@ export const metadata: Metadata = {
 };
 
 export default async function InternshipsPage() {
-  const [internships, facets] = await Promise.all([
+  const [internships, facets, countries] = await Promise.all([
     getPublishedInternships({ limit: 100 }),
     getInternshipFacets(),
+    getInternshipCountries(),
   ]);
 
   const breadcrumb = breadcrumbSchema([
@@ -60,6 +61,24 @@ export default async function InternshipsPage() {
       </header>
 
       <InternshipSearch initial={internships} facets={facets} />
+
+      {/* Browse by country — internal linking + crawlable per-country pages */}
+      {countries.length > 0 && (
+        <section className="mt-12">
+          <h2 className="text-lg font-bold text-gray-900 mb-3">Browse internships by country</h2>
+          <div className="flex flex-wrap gap-2">
+            {countries.map((c) => (
+              <Link
+                key={c.slug}
+                href={`/internships/in/${c.slug}`}
+                className="text-sm font-medium px-3.5 py-2 rounded-full border border-gray-200 text-gray-700 hover:border-brand hover:text-brand transition-colors"
+              >
+                Internships in {c.name} <span className="text-gray-400">({c.count})</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* lead capture */}
       <section className="mt-12 rounded-2xl p-8 text-white"

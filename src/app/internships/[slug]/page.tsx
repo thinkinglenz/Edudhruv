@@ -24,7 +24,7 @@ export async function generateMetadata(
     `${i.title}${i.organization ? " — " + i.organization : ""} in ${i.country}. ` +
     `Eligibility, funding and how Indian students can apply.`;
   return {
-    title: `${i.title} (${i.country}) — Internship for Indian Students | EduDhruv`,
+    title: `${i.title} (${i.country}) — Internship for Indian Students`,
     description: desc.slice(0, 160),
     alternates: { canonical: url },
     openGraph: { title: i.title, description: desc.slice(0, 160), url, type: "article" },
