@@ -1,20 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin-auth";
 
 const IS_MOCK = !process.env.NEXT_PUBLIC_SUPABASE_URL ||
   process.env.NEXT_PUBLIC_SUPABASE_URL.includes("placeholder") ||
   !process.env.SUPABASE_SERVICE_ROLE_KEY ||
   process.env.SUPABASE_SERVICE_ROLE_KEY === "placeholder";
 
-function isAuthenticated(req: NextRequest): boolean {
-  const cookie = req.cookies.get("edudhruv_admin_v1")?.value;
-  const pw = process.env.ADMIN_PASSWORD || "EduDhruv@Admin2025";
-  const expected = btoa(`edudhruv::${pw}::admin_ok`).replace(/=/g, "");
-  return cookie === expected;
-}
-
 // PATCH /api/admin/posts/[id] — update existing post
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
-  if (!isAuthenticated(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await requireAdmin(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (IS_MOCK) return NextResponse.json({ error: "Supabase not configured" }, { status: 503 });
 
   try {
@@ -61,7 +55,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
 // DELETE /api/admin/posts/[id]
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
-  if (!isAuthenticated(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await requireAdmin(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (IS_MOCK) return NextResponse.json({ error: "Supabase not configured" }, { status: 503 });
 
   try {

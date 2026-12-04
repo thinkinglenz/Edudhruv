@@ -1,30 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ADMIN_COOKIE, verifySession } from "@/lib/admin-auth";
 
-const COOKIE    = "edudhruv_admin_v2";
-const PASSWORD  = process.env.ADMIN_PASSWORD || "EduDhruv@Admin2025";
-// Full-access token = password + 2FA verified (or password only if 2FA disabled)
-const FULL_TOKEN = btoa(`edudhruv::${PASSWORD}::admin_ok`).replace(/=/g, "");
-// Partial token = password OK, 2FA pending — can only access /admin/login
-const PWD_TOKEN  = btoa(`edudhruv::${PASSWORD}::pwd_pending`).replace(/=/g, "");
+// NOTE: this middleware is a first gate for the admin PAGES only. The real
+// enforcement lives server-side in each /api/admin/* route (requireAdmin) and
+// the password check in /api/admin/auth — so a bypass of this layer alone does
+// not expose data or actions. Verification uses the signed-token key from the
+// environment; the password itself is never referenced here.
 
-export function middleware(req: NextRequest) {
+export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   if (pathname.startsWith("/admin") && !pathname.startsWith("/admin/login")) {
-    const session = req.cookies.get(COOKIE)?.value;
+    const session = req.cookies.get(ADMIN_COOKIE)?.value;
 
-    // Reject if no session OR partial session (pwd ok but 2FA pending)
-    if (!session || (session !== FULL_TOKEN && session !== PWD_TOKEN)) {
-      const url = new URL("/admin/login", req.url);
-      url.searchParams.set("from", pathname);
-      return NextResponse.redirect(url);
+    // Fully authenticated (password + 2FA) → allow through.
+    if (await verifySession(session, "admin_ok")) {
+      return NextResponse.next();
     }
-    // If only pwd_pending, force them back to login for 2FA step
-    if (session === PWD_TOKEN) {
+    // Password OK but 2FA still pending → back to login for the 2FA step.
+    if (await verifySession(session, "pwd_pending")) {
       const url = new URL("/admin/login", req.url);
       url.searchParams.set("step", "2fa");
       return NextResponse.redirect(url);
     }
+    // No / invalid / expired session → login.
+    const url = new URL("/admin/login", req.url);
+    url.searchParams.set("from", pathname);
+    return NextResponse.redirect(url);
   }
 
   return NextResponse.next();

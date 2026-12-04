@@ -53,8 +53,8 @@ const FIELDS: Record<string, { key:string; label:string; type:string; hint:strin
     { key:"LEAD_NOTIFY_EMAIL",     label:"Lead Notification Email",    type:"email",    hint:"edudruv@gmail.com — notified when new lead arrives" },
   ],
   security: [
-    { key:"ADMIN_PASSWORD",      label:"Admin Panel Password",    type:"password", hint:"Current: EduDhruv@Admin2025 — change immediately on Vercel", secret:true },
-    { key:"ADMIN_SESSION_TOKEN", label:"Session Token Secret",    type:"password", hint:"Random string for session signing — change on Vercel",       secret:true },
+    { key:"ADMIN_PASSWORD",       label:"Admin Panel Password",    type:"password", hint:"Set a strong password in Vercel env — required (no default).", secret:true },
+    { key:"ADMIN_SESSION_SECRET", label:"Session Token Secret",    type:"password", hint:"Random string used to sign admin sessions — set in Vercel.",  secret:true },
   ],
 };
 

@@ -1,17 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin-auth";
 
 /**
  * Returns the live status of all admin-relevant env vars.
  * Only returns boolean (set / not set) — NEVER returns actual values.
  * Read by /admin/settings page to show ✅ / ❌ badges.
  */
-function isAuthenticated(req: NextRequest): boolean {
-  const cookie = req.cookies.get("edudhruv_admin_v2")?.value;
-  const pw = process.env.ADMIN_PASSWORD || "EduDhruv@Admin2025";
-  const expected = btoa(`edudhruv::${pw}::admin_ok`).replace(/=/g, "");
-  return cookie === expected;
-}
-
 function isSet(name: string, prefix?: string): boolean {
   const val = process.env[name];
   if (!val) return false;
@@ -22,7 +16,7 @@ function isSet(name: string, prefix?: string): boolean {
 }
 
 export async function GET(req: NextRequest) {
-  if (!isAuthenticated(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await requireAdmin(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const status: Record<string, boolean> = {
     // Google
@@ -71,7 +65,7 @@ export async function GET(req: NextRequest) {
 
     // Security
     ADMIN_PASSWORD:                       isSet("ADMIN_PASSWORD"),
-    ADMIN_SESSION_TOKEN:                  isSet("ADMIN_SESSION_TOKEN"),
+    ADMIN_SESSION_SECRET:                 isSet("ADMIN_SESSION_SECRET"),
   };
 
   return NextResponse.json({ status });

@@ -10,6 +10,7 @@
  * Returns: { draft, citations }
  */
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin-auth";
 
 const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY || "";
 const MODEL = process.env.CLAUDE_MODEL_QUORA || "claude-haiku-4-5";
@@ -41,6 +42,7 @@ EduDhruv resources to mention when relevant:
 - Country guides: https://www.edudhruv.com/study-in/{usa|uk|canada|australia|germany|singapore}`;
 
 export async function POST(req: NextRequest) {
+  if (!(await requireAdmin(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const { question, context } = await req.json();
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ADMIN_COOKIE, COOKIE_MAX_AGE, makeSessionToken } from "@/lib/admin-auth";
+import { ADMIN_COOKIE, COOKIE_MAX_AGE, signSession, verifySession } from "@/lib/admin-auth";
 import { getAdminSettings, updateAdminSettings, consumeBackupCode } from "@/lib/admin-2fa";
 import { generateSecret, generateProvisioningURI, verifyTOTP, generateBackupCodes } from "@/lib/totp";
 import {
@@ -12,7 +12,9 @@ import {
   getEmailSettings,
 } from "@/lib/admin-email-2fa";
 
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "EduDhruv@Admin2025";
+// No hardcoded fallback — a missing ADMIN_PASSWORD fails login closed (503),
+// it never silently falls back to a password baked into the bundle.
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 
 // Emergency escape hatch — set DISABLE_2FA=true on Vercel to skip ALL 2FA
 const DISABLE_2FA = process.env.DISABLE_2FA === "true";
@@ -22,16 +24,45 @@ function setCookie(res: NextResponse, value: string) {
     name:     ADMIN_COOKIE,
     value,
     httpOnly: true,
-    secure:   false,           // localhost-safe; Vercel auto-enables HTTPS
+    secure:   process.env.NODE_ENV === "production",  // HTTPS-only in prod; off on localhost
     sameSite: "lax",
     maxAge:   COOKIE_MAX_AGE,
     path:     "/",
   });
 }
 
+// Sign a session cookie; empty string if no key is configured (fails verify).
+async function sign(stage: "pwd_pending" | "admin_ok"): Promise<string> {
+  return (await signSession(stage)) ?? "";
+}
+
+// Actions that are part of the login handshake (no full session yet).
+const LOGIN_FLOW = new Set(["login", "resend-code", "verify-2fa", "logout", "logout-all"]);
+
 export async function POST(req: NextRequest) {
   const body = await req.json();
   const { action, password, current, next: nextPwd, code, secret } = body;
+
+  // Admin must be configured — no silent fallback password.
+  if (!ADMIN_PASSWORD) {
+    return NextResponse.json(
+      { error: "Admin is not configured (ADMIN_PASSWORD not set)." },
+      { status: 503 },
+    );
+  }
+
+  // Session gating. Mutating actions (2FA setup, password change, settings)
+  // require a full admin session; resend/verify need at least a pending one
+  // (password already accepted). Login/logout are open.
+  const cookie    = req.cookies.get(ADMIN_COOKIE)?.value;
+  const isFull    = await verifySession(cookie, "admin_ok");
+  const isPending = await verifySession(cookie, "pwd_pending");
+  if ((action === "resend-code" || action === "verify-2fa") && !isPending && !isFull) {
+    return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+  }
+  if (!LOGIN_FLOW.has(action) && !isFull) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   // ──────────────────────────────────────────────────────────────
   // STEP 1 — Password login
@@ -45,7 +76,7 @@ export async function POST(req: NextRequest) {
     // Emergency bypass — only used if admin loses email/authenticator access
     if (DISABLE_2FA) {
       const res = NextResponse.json({ success: true, requires2FA: false });
-      setCookie(res, makeSessionToken(ADMIN_PASSWORD, "admin_ok"));
+      setCookie(res, await sign("admin_ok"));
       return res;
     }
 
@@ -65,20 +96,20 @@ export async function POST(req: NextRequest) {
         emailHint: maskEmail(settings.email_2fa_address),
         warning: sent ? undefined : "Email could not be sent — check Vercel logs for the code (RESEND_API_KEY may be missing)",
       });
-      setCookie(res, makeSessionToken(ADMIN_PASSWORD, "pwd_pending"));
+      setCookie(res, await sign("pwd_pending"));
       return res;
     }
 
     // ── TOTP fallback ──────────────────────────────────────────
     if (settings.totp_enabled) {
       const res = NextResponse.json({ success: true, requires2FA: true, method: "totp" });
-      setCookie(res, makeSessionToken(ADMIN_PASSWORD, "pwd_pending"));
+      setCookie(res, await sign("pwd_pending"));
       return res;
     }
 
     // No 2FA — issue full session
     const res = NextResponse.json({ success: true, requires2FA: false });
-    setCookie(res, makeSessionToken(ADMIN_PASSWORD, "admin_ok"));
+    setCookie(res, await sign("admin_ok"));
     return res;
   }
 
@@ -147,7 +178,7 @@ export async function POST(req: NextRequest) {
 
     // Upgrade to full session
     const res = NextResponse.json({ success: true });
-    setCookie(res, makeSessionToken(ADMIN_PASSWORD, "admin_ok"));
+    setCookie(res, await sign("admin_ok"));
     return res;
   }
 
