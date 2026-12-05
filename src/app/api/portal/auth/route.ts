@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyTurnstile } from "@/lib/turnstile";
+import { hashPassword, verifyPassword } from "@/lib/password";
+
+// scrypt (node:crypto) needs the Node.js runtime, not Edge.
+export const runtime = "nodejs";
 
 /**
  * Student portal authentication.
@@ -13,9 +17,10 @@ const IS_MOCK = !process.env.NEXT_PUBLIC_SUPABASE_URL ||
   !process.env.SUPABASE_SERVICE_ROLE_KEY ||
   process.env.SUPABASE_SERVICE_ROLE_KEY === "placeholder";
 
-// In-memory user store for mock mode
+// In-memory user store for mock mode. Seeded with a legacy-format value (demo
+// password "demo123") so the dev demo exercises the migration-on-login path.
 const MOCK_USERS: Record<string, { name: string; email: string; phone: string; password: string }> = {
-  "edudruv@gmail.com": { name: "Demo Student", email: "edudruv@gmail.com", phone: "+919999999999", password: "demo123" },
+  "edudruv@gmail.com": { name: "Demo Student", email: "edudruv@gmail.com", phone: "+919999999999", password: "ZWR1ZGhydXY6OmRlbW8xMjM6OnNhbHQ=" },
 };
 
 // Rate limiter: 5 attempts/IP/hour
@@ -30,11 +35,6 @@ function isRateLimited(ip: string): boolean {
   if (entry.count >= 5) return true;
   entry.count++;
   return false;
-}
-
-// Simple base64 password hashing (replace with bcrypt in production)
-function hashPassword(pw: string): string {
-  return btoa(`edudhruv::${pw}::salt`);
 }
 
 export async function POST(req: NextRequest) {
@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
           name: name.trim(),
           email: emailLower,
           phone: phone.trim(),
-          password: hashPassword(password),
+          password: await hashPassword(password),
         };
         return NextResponse.json({
           success: true,
@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
         name: name.trim(),
         email: emailLower,
         phone: phone.trim(),
-        password_hash: hashPassword(password),
+        password_hash: await hashPassword(password),
         status: "active",
       }]);
       if (error) {
@@ -132,14 +132,16 @@ export async function POST(req: NextRequest) {
       }
 
       const emailLower = email.toLowerCase().trim();
-      const hashed = hashPassword(password);
 
       if (IS_MOCK) {
         const user = MOCK_USERS[emailLower];
-        if (!user || user.password !== hashed) {
+        const { ok, legacy } = await verifyPassword(password, user?.password);
+        if (!user || !ok) {
           await new Promise(r => setTimeout(r, 800));
           return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
         }
+        // Migration-on-login: upgrade a legacy-format value to scrypt.
+        if (legacy) user.password = await hashPassword(password);
         return NextResponse.json({
           success: true,
           user: { name: user.name, email: user.email },
@@ -152,13 +154,21 @@ export async function POST(req: NextRequest) {
 
       const { data: user } = await db
         .from("portal_users")
-        .select("name,email,password_hash,status")
+        .select("id,name,email,password_hash,status")
         .eq("email", emailLower)
         .maybeSingle();
 
-      if (!user || user.password_hash !== hashed || user.status !== "active") {
+      const { ok, legacy } = await verifyPassword(password, user?.password_hash);
+      if (!user || !ok || user.status !== "active") {
         await new Promise(r => setTimeout(r, 800));
         return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
+      }
+
+      // Migration-on-login: transparently rehash a legacy base64 value to scrypt.
+      if (legacy) {
+        await db.from("portal_users")
+          .update({ password_hash: await hashPassword(password) })
+          .eq("id", user.id);
       }
 
       return NextResponse.json({
